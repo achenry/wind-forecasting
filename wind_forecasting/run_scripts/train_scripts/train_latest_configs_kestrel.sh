@@ -146,10 +146,10 @@ if [ "${FILTERED_DATA}" = "1" ]; then
     PROJECT_SUFFIX="_fixes_lpf${FILTER_TIME_CONST}s"
     echo "Filtered data: ${DATA_PATH_OVERRIDE} (from ${UNSMOOTHED_DATA}, time constant ${FILTER_TIME_CONST} s)"
     if [ ! -f "${DATA_PATH_OVERRIDE}" ]; then
-        filter_cmd=(sbatch --parsable --account=awaken --job-name=filter_wind_lpf${FILTER_TIME_CONST}s
-                    --time=04:00:00 --nodes=1 --ntasks=1 --cpus-per-task=16 --mem=200G
+        filter_cmd=(sbatch --parsable --job-name=filter_wind_lpf${FILTER_TIME_CONST}s
                     --output="${OUT_CFG_DIR}/filter_wind_%j.out"
-                    --wrap="bash -lc 'module purge; ml PrgEnv-intel mamba; mamba activate wind_forecasting_env; python ${FILTER_SCRIPT} --input ${UNSMOOTHED_DATA} --output ${DATA_PATH_OVERRIDE} --time_const ${FILTER_TIME_CONST}'")
+                    --export="ALL,WF_ROOT=${WF_ROOT},INPUT=${UNSMOOTHED_DATA},OUTPUT=${DATA_PATH_OVERRIDE}"
+                    "${WF_ROOT}/wind_forecasting/run_scripts/filter_wind_components_kestrel.sh" "${FILTER_TIME_CONST}")
         if [ "${DRY_RUN:-0}" = "1" ]; then
             printf 'DRY_RUN:'; printf ' %q' "${filter_cmd[@]}"; echo
             FILTER_JOB_ID=DRYRUN

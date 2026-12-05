@@ -65,17 +65,25 @@ def first_ord_filter(x, alpha):
 
 
 def filter_dataframe(df, prefixes=DEFAULT_PREFIXES, time_const=DEFAULT_TIME_CONST):
+    """Filter one column at a time and swap it into the frame, so peak memory is the frame plus
+    about one column (instead of a float64 copy of every filtered column plus the new frame)."""
     cols = [c for c in df.columns if c.startswith(tuple(f"{p}_" for p in prefixes))]
     if not cols:
         raise ValueError(f"No columns starting with {prefixes} found.")
-    df = df.sort("continuity_group", "time")
+    is_sorted = df.select(
+        (pl.col("continuity_group").diff().fill_null(0) > 0)
+        | ((pl.col("continuity_group").diff().fill_null(0) == 0) & (pl.col("time").diff().fill_null(pl.duration(seconds=0)) >= pl.duration(seconds=0)))
+    ).to_series().all()
+    if not is_sorted:  # sorting copies the frame, so only sort when needed
+        df = df.sort("continuity_group", "time")
+    else:
+        df = df.clone()  # shallow (columns are shared), so replace_column below leaves the caller's frame alone
     group = df["continuity_group"].to_numpy()
     starts = np.flatnonzero(np.r_[True, group[1:] != group[:-1]])
     stops = np.r_[starts[1:], len(group)]
     t_s = df["time"].dt.epoch("ns").to_numpy() / 1e9
 
-    out = {c: df[c].to_numpy().astype(np.float64, copy=True) for c in cols}
-    alphas = []
+    segments = []  # (start, stop, alpha) per continuity group
     for start, stop in zip(starts, stops):
         if stop - start < 2:
             continue
@@ -84,19 +92,27 @@ def filter_dataframe(df, prefixes=DEFAULT_PREFIXES, time_const=DEFAULT_TIME_CONS
         if not np.allclose(dts, dt, rtol=1e-3):
             logging.warning(f"continuity_group {group[start]}: non-uniform sampling "
                             f"(dt {dts.min():.3g}-{dts.max():.3g} s); using median dt={dt:.3g} s")
-        alpha = float(np.exp(-dt / time_const))
-        alphas.append(alpha)
-        for c in cols:
-            out[c][start:stop] = first_ord_filter(out[c][start:stop], alpha)
+        segments.append((start, stop, float(np.exp(-dt / time_const))))
+    del group, t_s
+    alphas = [a for *_, a in segments]
+
+    for i, c in enumerate(cols):
+        dtype = df.schema[c]
+        x = df[c].to_numpy().astype(np.float64, copy=True)  # nulls -> NaN
+        for start, stop, alpha in segments:
+            x[start:stop] = first_ord_filter(x[start:stop], alpha)
+        filtered = pl.Series(c, x).cast(dtype)
+        del x
+        if df[c].null_count():  # values that were null in the input stay null
+            filtered = df.select(pl.when(pl.col(c).is_null()).then(None)
+                                 .otherwise(filtered).alias(c)).to_series()
+        df.replace_column(df.get_column_index(c), filtered)
+        if (i + 1) % 20 == 0 or i + 1 == len(cols):
+            logging.info(f"  filtered {i + 1}/{len(cols)} columns")
 
     logging.info(f"Filtered {len(cols)} columns over {len(starts)} continuity groups "
                  f"(time_const={time_const} s, alpha in [{min(alphas):.4f}, {max(alphas):.4f}]).")
-    # write back with the original dtype; values that were null in the input stay null
-    return df.with_columns([
-        pl.when(pl.col(c).is_null()).then(None)
-        .otherwise(pl.Series(f"__{c}", out[c]).cast(df.schema[c])).alias(c)
-        for c in cols
-    ])
+    return df
 
 
 def main():
@@ -118,8 +134,8 @@ def main():
         logging.info(f"{output} exists; use --overwrite to regenerate.")
         return
 
-    df = pl.read_parquet(args.input)
-    filtered = filter_dataframe(df, args.prefixes, args.time_const)
+    # no reference kept here, so the unsorted input can be freed as soon as it is sorted
+    filtered = filter_dataframe(pl.read_parquet(args.input), args.prefixes, args.time_const)
     tmp = f"{output}.tmp{os.getpid()}"  # unique: two pipelines may create the file concurrently
     filtered.write_parquet(tmp)
     os.replace(tmp, output)
