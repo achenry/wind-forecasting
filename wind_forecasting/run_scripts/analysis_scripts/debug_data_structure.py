@@ -76,7 +76,7 @@ class DataDebugger:
         
         # Initialize data module
         self.data_module = DataModule(
-            data_path=dataset_config["data_path"],
+            normalized_data_path=dataset_config["data_path"],
             n_splits=dataset_config["n_splits"],
             continuity_groups=None,
             train_split=(1.0 - dataset_config["val_split"] - dataset_config["test_split"]),

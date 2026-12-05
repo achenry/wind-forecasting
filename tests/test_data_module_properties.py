@@ -25,7 +25,7 @@ class TestDataModuleProperties:
         # Patch __post_init__ to avoid full initialization
         with patch.object(DataModule, '__post_init__', lambda self: None):
             dm = DataModule(
-                data_path="/fake/path/data.parquet",
+                normalized_data_path="/fake/path/data.parquet",
                 n_splits=3,
                 continuity_groups=None,
                 train_split=0.7,

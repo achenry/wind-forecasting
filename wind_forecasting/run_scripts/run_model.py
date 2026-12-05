@@ -260,7 +260,7 @@ def main():
         persistent_workers = num_workers > 0
         
         data_module = DataModule(
-            data_path=config["dataset"]["data_path"],
+            normalized_data_path=config["dataset"]["data_path"],
             n_splits=config["dataset"]["n_splits"],
             continuity_groups=None,
             train_split=(1.0 - config["dataset"]["val_split"] - config["dataset"]["test_split"]),
@@ -839,7 +839,7 @@ def main():
             
             persistent_workers = num_workers > 0
             dm = DataModule(
-                data_path=cnf["dataset"]["data_path"],
+                normalized_data_path=cnf["dataset"]["data_path"],
                 n_splits=cnf["dataset"]["n_splits"],
                 continuity_groups=None,
                 train_split=(1.0 - cnf["dataset"]["val_split"] - cnf["dataset"]["test_split"]),
