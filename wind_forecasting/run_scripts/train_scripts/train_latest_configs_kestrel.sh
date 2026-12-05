@@ -53,7 +53,7 @@
 #   FILTERED_DATA=1    same as --filtered
 #   GPUS_ALL=<n>, GPUS_<MODEL>=<n>  GPUs per training job [4, DDP on one node]; GPUS_ALL=last for
 #                      the last runs' counts (informer 4, others 1)
-#   TEST_RUN=1         1-epoch, 20-batch smoke test on gpu-h100s (separate *_test checkpoint folders)
+#   TEST_RUN=1         1-epoch, 20-batch smoke test on gpu-h100s, 30 min (separate *_test checkpoint folders)
 #   TRAIN_PARTITION, TRAIN_TIME  [gpu-h100, 48:00:00]
 #   NO_FILTER_JOB=1    with --filtered: stop if the filtered parquet is missing instead of submitting
 #                      the (CPU) filtering job, e.g. when submitting from the GPU machine
@@ -174,7 +174,7 @@ done
 TRAIN_PARTITION=${TRAIN_PARTITION:-gpu-h100}   # <= 2 days
 TRAIN_TIME=${TRAIN_TIME:-48:00:00}
 if [ "${TEST_RUN:-0}" = "1" ]; then
-    TRAIN_PARTITION=gpu-h100s; TRAIN_TIME=01:00:00
+    TRAIN_PARTITION=gpu-h100s; TRAIN_TIME=00:30:00
     for m in "${MODELS[@]}"; do
         a=${ARGS[$m]//trainer.max_epochs=200/trainer.max_epochs=1}
         a=${a//trainer.limit_train_batches=null/}
