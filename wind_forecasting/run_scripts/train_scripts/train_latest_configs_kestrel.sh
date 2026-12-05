@@ -67,10 +67,20 @@ SCRIPT_PATH=$(readlink -f "${BASH_SOURCE[0]}")
 EXTRACT_SCRIPT=${EXTRACT_SCRIPT:-$(dirname "${SCRIPT_PATH}")/extract_ckpt_hparams.py}
 
 activate_env() {
+    # Tolerate errors from module/conda scripts (e.g. "module purge" unloading an anaconda3 module
+    # inherited from the submitting shell runs "conda deactivate", which fails in a batch shell),
+    # then check that the env really is active.
+    set +eu
     module purge
     ml anaconda3
     eval "$(mamba shell hook --shell bash)"
     mamba activate wind_forecasting_env
+    set -eu
+    if [ "$(basename "${CONDA_PREFIX:-none}")" != "wind_forecasting_env" ]; then
+        echo "ERROR: could not activate wind_forecasting_env (CONDA_PREFIX=${CONDA_PREFIX:-unset})" >&2
+        exit 1
+    fi
+    echo "Activated ${CONDA_PREFIX} ($(python --version 2>&1))"
 }
 
 # --------------------------------------------------------------------------------- job ----------

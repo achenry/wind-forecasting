@@ -33,7 +33,23 @@ WF_ROOT=${WF_ROOT:-$HOME/toolboxes/wind_forecasting_env/wind-forecasting}
 REF_CONFIG=${REF_CONFIG:-${WF_ROOT}/config/training/training_inputs_kestrel_awaken_pred_unsmoothed.yaml}
 FILTER_SCRIPT=${WF_ROOT}/wind_forecasting/preprocessing/filter_wind_components.py
 
-set +u; module purge; ml anaconda3; eval "$(mamba shell hook --shell bash)"; mamba activate wind_forecasting_env; set -u
+activate_env() {
+    # Tolerate errors from module/conda scripts (e.g. "module purge" unloading an anaconda3 module
+    # inherited from the submitting shell runs "conda deactivate", which fails in a batch shell),
+    # then check that the env really is active.
+    set +eu
+    module purge
+    ml anaconda3
+    eval "$(mamba shell hook --shell bash)"
+    mamba activate wind_forecasting_env
+    set -eu
+    if [ "$(basename "${CONDA_PREFIX:-none}")" != "wind_forecasting_env" ]; then
+        echo "ERROR: could not activate wind_forecasting_env (CONDA_PREFIX=${CONDA_PREFIX:-unset})" >&2
+        exit 1
+    fi
+    echo "Activated ${CONDA_PREFIX} ($(python --version 2>&1))"
+}
+activate_env
 
 INPUT=${INPUT:-$(python -c "import yaml,sys; print(yaml.safe_load(open(sys.argv[1]))['dataset']['data_path'])" "${REF_CONFIG}")}
 OUTPUT=${OUTPUT:-$(python "${FILTER_SCRIPT}" --input "${INPUT}" --time_const "${FILTER_TIME_CONST}" --print_output_path)}
