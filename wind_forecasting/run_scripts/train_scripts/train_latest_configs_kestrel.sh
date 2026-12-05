@@ -100,6 +100,9 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ -n "${MODEL:-}" ]; then
     echo "MODEL=${MODEL} CONFIG=${CONFIG} GPUS=${SLURM_GPUS_ON_NODE:-?} NTASKS=${SLURM_NTASKS:-?}"
     echo "wind-forecasting commit: $(git -C "${WF_ROOT}" rev-parse --short HEAD) ($(git -C "${WF_ROOT}" branch --show-current))"
     echo "run_model args: ${RUN_ARGS}"
+    echo "allocated: $(scontrol show job "${SLURM_JOB_ID}" 2>/dev/null | grep -oE 'AllocTRES=[^ ]+')"
+    # GPUs each task sees (all tasks should list all allocated GPUs for one DDP run)
+    srun bash -c 'echo "task ${SLURM_PROCID} on $(hostname): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"' || true
 
     cd "${WF_ROOT}/wind_forecasting/run_scripts"
     # shellcheck disable=SC2086
