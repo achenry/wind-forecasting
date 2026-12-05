@@ -3,7 +3,7 @@ export MODEL=informer
 
 module purge
 ml anaconda3
-conda activate wind_forecasting_env
+mamba activate wind_forecasting_env
 
 export NUMEXPR_MAX_THREADS=128
 

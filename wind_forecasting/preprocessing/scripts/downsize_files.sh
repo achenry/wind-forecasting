@@ -11,7 +11,7 @@
 
 module purge
 ml anaconda3
-conda activate wind_forecasting_env
+mamba activate wind_forecasting_env
 echo $SLURM_NTASKS
 
 python downsize_files.py

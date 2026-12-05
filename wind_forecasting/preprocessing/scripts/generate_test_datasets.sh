@@ -40,7 +40,7 @@ module purge
 ml anaconda3
 #ml PrgEnv-intel mamba
 #eval "$(conda shell.bash hook)"
-conda activate wind_forecasting_env
+mamba activate wind_forecasting_env
 
 #mpirun -np $SLURM_NTASKS
 WORKER_RANK=0

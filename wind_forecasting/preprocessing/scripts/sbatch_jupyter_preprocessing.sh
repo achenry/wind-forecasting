@@ -10,7 +10,7 @@
 
 module purge
 ml anaconda3
-conda activate wind_forecasting_env
+mamba activate wind_forecasting_env
 
 port=7878
 

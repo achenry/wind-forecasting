@@ -14,7 +14,7 @@
 
 module purge
 ml anaconda3
-conda activate wind_forecasting_env
+mamba activate wind_forecasting_env
 
 # export POLARS_MAX_THREADS=96
 # export OMP_NUM_THREADS=96, try 48 here (for numpy) and 48 above (for polars), or try omitting thread max lines
