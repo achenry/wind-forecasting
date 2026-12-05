@@ -34,12 +34,24 @@
 #   bash train_latest_configs_kestrel.sh                  # submit all four models
 #   bash train_latest_configs_kestrel.sh informer tactis  # submit a subset
 #   DRY_RUN=1 bash train_latest_configs_kestrel.sh        # generate configs, print sbatch commands only
+#   bash train_latest_configs_kestrel.sh --filtered       # train on the low-pass filtered UNSMOOTHED data (below)
+#   bash train_latest_configs_kestrel.sh --filtered tactis
+#
+# --filtered (or FILTERED_DATA=1): every model trains on the unsmoothed AWAKEN data with ws_horz/ws_vert
+# low-pass filtered by the controllers' first-order filter (time constant FILTER_TIME_CONST, default
+# 30 s), created by wind_forecasting/preprocessing/filter_wind_components.py next to the Kestrel
+# unsmoothed parquet (awaken_processed_unsmoothed_lpf30s_normalized.parquet). If that file does not
+# exist yet, a CPU job creates it first and the training jobs wait for it (--dependency=afterok).
+# The unsmoothed normalization constants are reused (the filter commutes with the normalization).
+# Checkpoints go to <project>_fixes_lpf<T>s so they do not mix with the unfiltered runs.
 #
 # Environment variables:
 #   WF_ROOT            wind-forecasting checkout   (default $HOME/toolboxes/wind_forecasting_env/wind-forecasting)
 #   CKPT_LOG_DIR       where the reference checkpoint folders live
 #                      (default: experiment.log_dir of training_inputs_kestrel_awaken_pred_smoothed.yaml)
 #   EXTRACT_SCRIPT     path to extract_ckpt_hparams.py (default: next to this script)
+#   FILTERED_DATA=1    same as --filtered
+#   FILTER_TIME_CONST  filter time constant in seconds for --filtered (default 30)
 set -euo pipefail
 
 WF_ROOT=${WF_ROOT:-$HOME/toolboxes/wind_forecasting_env/wind-forecasting}
@@ -76,7 +88,12 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ -n "${MODEL:-}" ]; then
 fi
 
 # --------------------------------------------------------------------------- submitter ----------
-MODELS=("$@")
+FILTERED_DATA=${FILTERED_DATA:-0}
+FILTER_TIME_CONST=${FILTER_TIME_CONST:-30}
+MODELS=()
+for arg in "$@"; do
+    if [ "$arg" = "--filtered" ]; then FILTERED_DATA=1; else MODELS+=("$arg"); fi
+done
 [ ${#MODELS[@]} -eq 0 ] && MODELS=(informer autoformer spacetimeformer tactis)
 
 # 1) make sure the fixes are checked out
@@ -115,12 +132,36 @@ ARGS[tactis]="--seed 42 --single_gpu --override trainer.max_epochs=200"
 set +u; activate_env; set -u
 mkdir -p "${OUT_CFG_DIR}"
 declare -A OUT
+
+# optional: low-pass filtered unsmoothed data
+DATA_PATH_OVERRIDE=""; CONSTS_OVERRIDE=""; PROJECT_SUFFIX="_fixes"; FILTER_JOB_ID=""
+if [ "${FILTERED_DATA}" = "1" ]; then
+    UNSMOOTHED_REF=${CFG_DIR}/training_inputs_kestrel_awaken_pred_unsmoothed.yaml
+    read -r UNSMOOTHED_DATA CONSTS_OVERRIDE < <(python -c "import yaml,sys; d=yaml.safe_load(open(sys.argv[1]))['dataset']; print(d['data_path'], d['normalization_consts_path'])" "${UNSMOOTHED_REF}")
+    FILTER_SCRIPT=${WF_ROOT}/wind_forecasting/preprocessing/filter_wind_components.py
+    DATA_PATH_OVERRIDE=$(python "${FILTER_SCRIPT}" --input "${UNSMOOTHED_DATA}" --time_const "${FILTER_TIME_CONST}" --print_output_path)
+    PROJECT_SUFFIX="_fixes_lpf${FILTER_TIME_CONST}s"
+    echo "Filtered data: ${DATA_PATH_OVERRIDE} (from ${UNSMOOTHED_DATA}, time constant ${FILTER_TIME_CONST} s)"
+    if [ ! -f "${DATA_PATH_OVERRIDE}" ]; then
+        filter_cmd=(sbatch --parsable --account=awaken --job-name=filter_wind_lpf${FILTER_TIME_CONST}s
+                    --time=04:00:00 --nodes=1 --ntasks=1 --cpus-per-task=16 --mem=200G
+                    --output="${OUT_CFG_DIR}/filter_wind_%j.out"
+                    --wrap="bash -lc 'module purge; ml PrgEnv-intel mamba; mamba activate wind_forecasting_env; python ${FILTER_SCRIPT} --input ${UNSMOOTHED_DATA} --output ${DATA_PATH_OVERRIDE} --time_const ${FILTER_TIME_CONST}'")
+        if [ "${DRY_RUN:-0}" = "1" ]; then
+            printf 'DRY_RUN:'; printf ' %q' "${filter_cmd[@]}"; echo
+            FILTER_JOB_ID=DRYRUN
+        else
+            FILTER_JOB_ID=$("${filter_cmd[@]}")
+            echo "Submitted filtering job ${FILTER_JOB_ID}; training jobs will wait for it."
+        fi
+    fi
+fi
 for m in "${MODELS[@]}"; do
     [ -n "${SRC[$m]:-}" ] || { echo "ERROR: unknown model '$m'" >&2; exit 1; }
-    OUT[$m]=${OUT_CFG_DIR}/$(basename "${SRC[$m]}" .yaml)_kestrel_fixes.yaml
-    python - "${SRC[$m]}" "${REF[$m]}" "${OUT[$m]}" "${WF_ROOT}" <<'EOF'
+    OUT[$m]=${OUT_CFG_DIR}/$(basename "${SRC[$m]}" .yaml)_kestrel${PROJECT_SUFFIX}.yaml
+    python - "${SRC[$m]}" "${REF[$m]}" "${OUT[$m]}" "${WF_ROOT}" "${PROJECT_SUFFIX}" "${DATA_PATH_OVERRIDE}" "${CONSTS_OVERRIDE}" <<'EOF'
 import sys, yaml
-src_path, ref_path, out_path, wf_root = sys.argv[1:]
+src_path, ref_path, out_path, wf_root, project_suffix, data_path, consts_path = sys.argv[1:]
 src = yaml.safe_load(open(src_path))
 ref = yaml.safe_load(open(ref_path))
 
@@ -135,7 +176,10 @@ if True:
         src["dataset"][k] = ref["dataset"][k]
 
 # new checkpoint/log directory; run_name kept so tuned studies are still found
-src["experiment"]["project_name"] = src["experiment"]["project_name"] + "_fixes"
+src["experiment"]["project_name"] = src["experiment"]["project_name"] + project_suffix
+if data_path:  # --filtered
+    src["dataset"]["data_path"] = data_path
+    src["dataset"]["normalization_consts_path"] = consts_path
 
 left = [line for line in yaml.safe_dump(src).splitlines() if "/dss/" in line or "taed7566" in line]
 if left:
@@ -167,8 +211,10 @@ done
 
 # 4) submit one job per model
 for m in "${MODELS[@]}"; do
-    cmd=(sbatch --job-name="train_${m}_fixes" --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}"
-         --cpus-per-task="${CPUS[$m]}"
+    cmd=(sbatch --job-name="train_${m}${PROJECT_SUFFIX}" --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}"
+         --cpus-per-task="${CPUS[$m]}")
+    [ -n "${FILTER_JOB_ID}" ] && cmd+=(--dependency="afterok:${FILTER_JOB_ID}")
+    cmd+=(
          --export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_ARGS=${ARGS[$m]},WF_ROOT=${WF_ROOT}"
          "${SCRIPT_PATH}")
     if [ "${DRY_RUN:-0}" = "1" ]; then
