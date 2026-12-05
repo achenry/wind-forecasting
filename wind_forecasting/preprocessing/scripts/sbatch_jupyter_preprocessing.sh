@@ -10,6 +10,7 @@
 
 module purge
 ml anaconda3
+eval "$(mamba shell hook --shell bash)"
 mamba activate wind_forecasting_env
 
 port=7878

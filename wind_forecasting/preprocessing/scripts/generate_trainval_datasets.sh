@@ -15,6 +15,7 @@
 module purge
 ml anaconda3
 # eval "$(conda shell.bash hook)"
+eval "$(mamba shell hook --shell bash)"
 mamba activate wind_forecasting_env
 
 echo "SLURM_NTASKS=${SLURM_NTASKS}"

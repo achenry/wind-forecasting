@@ -19,6 +19,7 @@
 module purge
 ml anaconda3
 #eval "$(conda shell.bash hook)"
+eval "$(mamba shell hook --shell bash)"
 mamba activate wind_forecasting_env
 
 srun python train_test.py

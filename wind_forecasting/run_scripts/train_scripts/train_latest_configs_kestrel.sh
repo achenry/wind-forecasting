@@ -69,6 +69,7 @@ EXTRACT_SCRIPT=${EXTRACT_SCRIPT:-$(dirname "${SCRIPT_PATH}")/extract_ckpt_hparam
 activate_env() {
     module purge
     ml anaconda3
+    eval "$(mamba shell hook --shell bash)"
     mamba activate wind_forecasting_env
 }
 

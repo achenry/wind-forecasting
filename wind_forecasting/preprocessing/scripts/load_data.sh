@@ -15,6 +15,7 @@
 module purge
 # ml PrgEnv-intel mamba
 ml anaconda3
+eval "$(mamba shell hook --shell bash)"
 mamba activate wind_forecasting_env
 echo $SLURM_NTASKS
 export NUMEXPR_MAX_THREADS=96

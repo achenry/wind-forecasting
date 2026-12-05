@@ -3,6 +3,7 @@ export MODEL=informer
 
 module purge
 ml anaconda3
+eval "$(mamba shell hook --shell bash)"
 mamba activate wind_forecasting_env
 
 export NUMEXPR_MAX_THREADS=128
