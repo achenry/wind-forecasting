@@ -17,8 +17,8 @@
 # salloc --account=ssc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
 
 module purge
-ml PrgEnv-intel mamba
+ml anaconda3
 #eval "$(conda shell.bash hook)"
-mamba activate wind_forecasting_env
+conda activate wind_forecasting_env
 
 srun python train_test.py

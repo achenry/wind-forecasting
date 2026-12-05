@@ -14,8 +14,8 @@
 
 module purge
 # ml PrgEnv-intel mamba
-ml mamba
-mamba activate wind_forecasting_env
+ml anaconda3
+conda activate wind_forecasting_env
 echo $SLURM_NTASKS
 export NUMEXPR_MAX_THREADS=96
 export MAX_WORKERS=96

@@ -66,8 +66,8 @@ EXTRACT_SCRIPT=${EXTRACT_SCRIPT:-$(dirname "${SCRIPT_PATH}")/extract_ckpt_hparam
 
 activate_env() {
     module purge
-    ml PrgEnv-intel mamba
-    mamba activate wind_forecasting_env
+    ml anaconda3
+    conda activate wind_forecasting_env
 }
 
 # --------------------------------------------------------------------------------- job ----------

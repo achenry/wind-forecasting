@@ -10,8 +10,8 @@
 #SBATCH --exclusive
 
 module purge
-ml mamba
-mamba activate wind_forecasting_env
+ml anaconda3
+conda activate wind_forecasting_env
 echo $SLURM_NTASKS
 
 python downsize_files.py

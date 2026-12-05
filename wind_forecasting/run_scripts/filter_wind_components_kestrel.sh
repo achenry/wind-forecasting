@@ -33,7 +33,7 @@ WF_ROOT=${WF_ROOT:-$HOME/toolboxes/wind_forecasting_env/wind-forecasting}
 REF_CONFIG=${REF_CONFIG:-${WF_ROOT}/config/training/training_inputs_kestrel_awaken_pred_unsmoothed.yaml}
 FILTER_SCRIPT=${WF_ROOT}/wind_forecasting/preprocessing/filter_wind_components.py
 
-set +u; module purge; ml PrgEnv-intel mamba; mamba activate wind_forecasting_env; set -u
+set +u; module purge; ml anaconda3; conda activate wind_forecasting_env; set -u
 
 INPUT=${INPUT:-$(python -c "import yaml,sys; print(yaml.safe_load(open(sys.argv[1]))['dataset']['data_path'])" "${REF_CONFIG}")}
 OUTPUT=${OUTPUT:-$(python "${FILTER_SCRIPT}" --input "${INPUT}" --time_const "${FILTER_TIME_CONST}" --print_output_path)}

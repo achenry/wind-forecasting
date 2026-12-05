@@ -2,8 +2,8 @@ export MODEL_CONFIG_FILE=$HOME/toolboxes/wind_forecasting_env/wind-forecasting/c
 export MODEL=informer
 
 module purge
-ml mamba
-mamba activate wind_forecasting_env
+ml anaconda3
+conda activate wind_forecasting_env
 
 export NUMEXPR_MAX_THREADS=128
 

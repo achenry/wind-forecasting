@@ -37,10 +37,10 @@ echo "DATA_CONFIG_PATH=${DATA_CONFIG_PATH}"
 # prepare training data first
 date +"%Y-%m-%d %H:%M:%S"
 module purge
-ml mamba
+ml anaconda3
 #ml PrgEnv-intel mamba
 #eval "$(conda shell.bash hook)"
-mamba activate wind_forecasting_env
+conda activate wind_forecasting_env
 
 #mpirun -np $SLURM_NTASKS
 WORKER_RANK=0

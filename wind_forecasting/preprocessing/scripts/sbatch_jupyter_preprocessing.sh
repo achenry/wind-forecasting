@@ -9,8 +9,8 @@
 #SBATCH --cpus-per-task=104
 
 module purge
-module load mamba
-mamba activate wind_forecasting_env
+ml anaconda3
+conda activate wind_forecasting_env
 
 port=7878
 

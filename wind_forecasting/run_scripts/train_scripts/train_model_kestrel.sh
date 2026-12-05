@@ -20,9 +20,9 @@
 # export MODEL_CONFIG_FILE=$HOME/toolboxes/wind_forecasting_env/wind-forecasting/config/training/training_inputs_kestrel_awaken_predLUT.yaml
 
 module purge
-ml PrgEnv-intel mamba
+ml anaconda3
 #eval "$(conda shell.bash hook)"
-mamba activate wind_forecasting_env
+conda activate wind_forecasting_env
 
 export NUMEXPR_MAX_THREADS=128
 export MODEL=$1
