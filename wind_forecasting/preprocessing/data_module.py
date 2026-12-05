@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import List, Type, Optional
 import os
+import socket
 import shutil
 import re
 import logging
@@ -379,13 +380,13 @@ class DataModule:
             logging.info(f"Found continuity groups {self.continuity_groups}")
         # dataset.target_cols = self.target_cols
 
-        temp_fp = f"{self.train_ready_data_path}.done"
+        # unique per process and host: several jobs (e.g. validation I and II of one model, which start
+        # together) may build the same train-ready file at once; each writes its own temp file and the
+        # atomic os.replace below leaves one complete file
+        temp_fp = f"{self.train_ready_data_path}.tmp.{socket.gethostname()}.{os.getpid()}"
 
         if self.verbose:
             logging.info(f"Writing resampled/sorted parquet to {temp_fp}")
-
-        # TODO HIGH there may be a racing condition here if multiple workers are writing to the same file e.g. for tuning
-        # confirm that this only occurs on rank 0
 
         dataset.collect().write_parquet(temp_fp)
 
@@ -587,8 +588,15 @@ class DataModule:
             )
 
         if self.as_lazyframe:
+            # one temp folder per dataset variant and process: the piece names inside only encode the
+            # split (e.g. <data>_train_SPLIT0.parquet), so a shared folder let concurrent jobs with
+            # different freq/context/normalization (e.g. TACTiS vs the others) overwrite or reuse each
+            # other's pieces
             temp_dir = os.path.join(
-                os.path.dirname(self.train_ready_data_path), "splits_temp"
+                os.path.dirname(self.train_ready_data_path),
+                "splits_temp",
+                f"{os.path.basename(self.train_ready_data_path).replace('.parquet', '')}"
+                f".{socket.gethostname()}.{os.getpid()}",
             )
             os.makedirs(temp_dir, exist_ok=True)
 
