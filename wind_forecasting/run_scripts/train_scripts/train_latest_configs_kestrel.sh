@@ -51,6 +51,8 @@
 #                      (default: experiment.log_dir of training_inputs_kestrel_awaken_pred_smoothed.yaml)
 #   EXTRACT_SCRIPT     path to extract_ckpt_hparams.py (default: next to this script)
 #   FILTERED_DATA=1    same as --filtered
+#   NO_FILTER_JOB=1    with --filtered: stop if the filtered parquet is missing instead of submitting
+#                      the (CPU) filtering job, e.g. when submitting from the GPU machine
 #   FILTER_TIME_CONST  filter time constant in seconds for --filtered (default 30)
 #   JOBIDS_FILE        if set, append "<model> <training job id> <generated config>" per submitted
 #                      job to this file (used by whoc's run_pipeline_ml_gpu_kestrel.sh to chain
@@ -145,6 +147,11 @@ if [ "${FILTERED_DATA}" = "1" ]; then
     DATA_PATH_OVERRIDE=$(python "${FILTER_SCRIPT}" --input "${UNSMOOTHED_DATA}" --time_const "${FILTER_TIME_CONST}" --print_output_path)
     PROJECT_SUFFIX="_fixes_lpf${FILTER_TIME_CONST}s"
     echo "Filtered data: ${DATA_PATH_OVERRIDE} (from ${UNSMOOTHED_DATA}, time constant ${FILTER_TIME_CONST} s)"
+    if [ ! -f "${DATA_PATH_OVERRIDE}" ] && [ "${NO_FILTER_JOB:-0}" = "1" ]; then
+        echo "ERROR: ${DATA_PATH_OVERRIDE} does not exist. Create it on the CPU machine first:" >&2
+        echo "  sbatch ${WF_ROOT}/wind_forecasting/run_scripts/filter_wind_components_kestrel.sh ${FILTER_TIME_CONST}" >&2
+        exit 1
+    fi
     if [ ! -f "${DATA_PATH_OVERRIDE}" ]; then
         filter_cmd=(sbatch --parsable --job-name=filter_wind_lpf${FILTER_TIME_CONST}s
                     --output="${OUT_CFG_DIR}/filter_wind_%j.out"
