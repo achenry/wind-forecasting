@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=filter_wind
 #SBATCH --account=ssc
-#SBATCH --partition=bigmem
+#SBATCH --partition=standard
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
@@ -9,8 +9,8 @@
 #SBATCH --time=04:00:00
 #SBATCH --output=%x_%j.out
 
-# Low-pass filter ws_horz_*/ws_vert_* of the unsmoothed AWAKEN parquet on a Kestrel bigmem node
-# (the whole node's memory, --mem=0) with wind_forecasting/preprocessing/filter_wind_components.py.
+# Low-pass filter ws_horz_*/ws_vert_* of the unsmoothed AWAKEN parquet on a Kestrel standard node
+# (the whole node's memory, --mem=0; if it runs out, use --partition=bigmem) with wind_forecasting/preprocessing/filter_wind_components.py.
 #
 # The input is dataset.data_path of the Kestrel unsmoothed training config, and the output goes
 # next to it, e.g.
