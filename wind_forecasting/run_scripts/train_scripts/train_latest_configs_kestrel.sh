@@ -51,6 +51,10 @@
 #                      (default: experiment.log_dir of training_inputs_kestrel_awaken_pred_smoothed.yaml)
 #   EXTRACT_SCRIPT     path to extract_ckpt_hparams.py (default: next to this script)
 #   FILTERED_DATA=1    same as --filtered
+#   GPUS_ALL=<n>, GPUS_<MODEL>=<n>  GPUs per training job [4, DDP on one node]; GPUS_ALL=last for
+#                      the last runs' counts (informer 4, others 1)
+#   TEST_RUN=1         1-epoch, 20-batch smoke test on gpu-h100s (separate *_test checkpoint folders)
+#   TRAIN_PARTITION, TRAIN_TIME  [gpu-h100, 48:00:00]
 #   NO_FILTER_JOB=1    with --filtered: stop if the filtered parquet is missing instead of submitting
 #                      the (CPU) filtering job, e.g. when submitting from the GPU machine
 #   FILTER_TIME_CONST  filter time constant in seconds for --filtered (default 30)
@@ -144,6 +148,37 @@ ARGS[autoformer]="--seed 42 --override trainer.max_epochs=200 ${COMMON_TRAINER} 
 ARGS[spacetimeformer]="--seed 42 --override trainer.max_epochs=200 ${COMMON_TRAINER}"
 ARGS[tactis]="--seed 42 --single_gpu --override trainer.max_epochs=200"
 
+# GPUs per model: 4 by default (DDP on all 4 H100s of one node; the data module splits the data
+# across ranks), replacing the single-GPU settings of autoformer/spacetimeformer/tactis's last runs.
+# GPUS_ALL=<n> or GPUS_<MODEL>=<n> (e.g. GPUS_TACTIS=1) override; GPUS_ALL=last restores the GPU
+# counts of the last runs (informer 4, others 1).
+for m in informer autoformer spacetimeformer tactis; do
+    v=GPUS_${m^^}
+    n=${!v:-${GPUS_ALL:-4}}
+    [ "${n}" = "last" ] && continue
+    GPUS[$m]=${n}
+    if [ "${n}" -gt 1 ]; then
+        a=" ${ARGS[$m]} "
+        a=${a// --single_gpu / }
+        a=${a// trainer.strategy=auto trainer.devices=1 / }
+        a=${a/ --override / --override trainer.strategy=ddp trainer.devices=${n} }
+        a=${a# }; ARGS[$m]=${a% }
+    fi
+done
+
+# TEST_RUN=1: short multi-GPU smoke test (1 epoch of 20 train / 5 val batches) on gpu-h100s, into
+# separate *_test project folders so the real runs' "latest" checkpoints are not affected.
+TRAIN_PARTITION=${TRAIN_PARTITION:-gpu-h100}   # <= 2 days
+TRAIN_TIME=${TRAIN_TIME:-48:00:00}
+if [ "${TEST_RUN:-0}" = "1" ]; then
+    TRAIN_PARTITION=gpu-h100s; TRAIN_TIME=01:00:00
+    for m in "${MODELS[@]}"; do
+        a=${ARGS[$m]//trainer.max_epochs=200/trainer.max_epochs=1}
+        a=${a//trainer.limit_train_batches=null/}
+        ARGS[$m]="${a/--override /--override trainer.limit_train_batches=20 trainer.limit_val_batches=5 }"
+    done
+fi
+
 # 2) generate Kestrel copies of the configs
 set +u; activate_env; set -u
 mkdir -p "${OUT_CFG_DIR}"
@@ -177,6 +212,7 @@ if [ "${FILTERED_DATA}" = "1" ]; then
         fi
     fi
 fi
+if [ "${TEST_RUN:-0}" = "1" ]; then PROJECT_SUFFIX="${PROJECT_SUFFIX}_test"; fi
 for m in "${MODELS[@]}"; do
     [ -n "${SRC[$m]:-}" ] || { echo "ERROR: unknown model '$m'" >&2; exit 1; }
     OUT[$m]=${OUT_CFG_DIR}/$(basename "${SRC[$m]}" .yaml)_kestrel${PROJECT_SUFFIX}.yaml
@@ -232,8 +268,10 @@ done
 
 # 4) submit one job per model
 for m in "${MODELS[@]}"; do
-    cmd=(sbatch --job-name="train_${m}${PROJECT_SUFFIX}" --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}"
-         --cpus-per-task="${CPUS[$m]}")
+    cmd=(sbatch --job-name="train_${m}${PROJECT_SUFFIX}" --partition="${TRAIN_PARTITION}" --time="${TRAIN_TIME}"
+         --nodes=1 --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}" --cpus-per-task="${CPUS[$m]}")
+    # all 4 GPUs -> the whole node (each model on its own node)
+    if [ "${GPUS[$m]}" -ge 4 ]; then cmd+=(--exclusive --mem=0); fi
     if [ -n "${FILTER_JOB_ID}" ]; then cmd+=(--dependency="afterok:${FILTER_JOB_ID}"); fi
     cmd+=(
          --export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_ARGS=${ARGS[$m]},WF_ROOT=${WF_ROOT}"
