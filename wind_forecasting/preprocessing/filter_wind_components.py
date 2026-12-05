@@ -120,7 +120,7 @@ def main():
 
     df = pl.read_parquet(args.input)
     filtered = filter_dataframe(df, args.prefixes, args.time_const)
-    tmp = output + ".tmp"
+    tmp = f"{output}.tmp{os.getpid()}"  # unique: two pipelines may create the file concurrently
     filtered.write_parquet(tmp)
     os.replace(tmp, output)
     logging.info(f"Wrote {output}")

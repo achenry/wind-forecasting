@@ -52,6 +52,9 @@
 #   EXTRACT_SCRIPT     path to extract_ckpt_hparams.py (default: next to this script)
 #   FILTERED_DATA=1    same as --filtered
 #   FILTER_TIME_CONST  filter time constant in seconds for --filtered (default 30)
+#   JOBIDS_FILE        if set, append "<model> <training job id> <generated config>" per submitted
+#                      job to this file (used by whoc's run_pipeline_ml_gpu_kestrel.sh to chain
+#                      validation jobs after training)
 set -euo pipefail
 
 WF_ROOT=${WF_ROOT:-$HOME/toolboxes/wind_forecasting_env/wind-forecasting}
@@ -213,13 +216,16 @@ done
 for m in "${MODELS[@]}"; do
     cmd=(sbatch --job-name="train_${m}${PROJECT_SUFFIX}" --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}"
          --cpus-per-task="${CPUS[$m]}")
-    [ -n "${FILTER_JOB_ID}" ] && cmd+=(--dependency="afterok:${FILTER_JOB_ID}")
+    if [ -n "${FILTER_JOB_ID}" ]; then cmd+=(--dependency="afterok:${FILTER_JOB_ID}"); fi
     cmd+=(
          --export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_ARGS=${ARGS[$m]},WF_ROOT=${WF_ROOT}"
          "${SCRIPT_PATH}")
     if [ "${DRY_RUN:-0}" = "1" ]; then
         printf 'DRY_RUN:'; printf ' %q' "${cmd[@]}"; echo
+        jid="DRYRUN_${m}"
     else
-        "${cmd[@]}"
+        jid=$("${cmd[0]}" --parsable "${cmd[@]:1}")
+        echo "Submitted ${m}: job ${jid}"
     fi
+    if [ -n "${JOBIDS_FILE:-}" ]; then echo "${m} ${jid} ${OUT[$m]}" >> "${JOBIDS_FILE}"; fi
 done
