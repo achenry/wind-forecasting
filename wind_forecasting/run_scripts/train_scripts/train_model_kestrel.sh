@@ -1,5 +1,5 @@
 #!/bin/bash 
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --output=%j-%x-4gpu8cpu_test.out
 #SBATCH --time=48:00:00
 #SBATCH --cpus-per-task=8 # 2-5 is usually good
@@ -15,7 +15,7 @@
 ##SBATCH --gres=gpu:2
 ##SBATCH --cpus-per-task=8
 
-# salloc --account=awaken --time=01:00:00 --gpus=2 --cpus-per-task=4 --ntasks-per-node=2 --partition=debug --mem-per-cpu=20G
+# salloc --account=ssc --time=01:00:00 --gpus=2 --cpus-per-task=4 --ntasks-per-node=2 --partition=debug --mem-per-cpu=20G
 # export MODEL=informer
 # export MODEL_CONFIG_FILE=$HOME/toolboxes/wind_forecasting_env/wind-forecasting/config/training/training_inputs_kestrel_awaken_predLUT.yaml
 

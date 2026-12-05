@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=filter_wind
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --partition=bigmem
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

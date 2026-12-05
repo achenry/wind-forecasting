@@ -1,12 +1,12 @@
 #!/bin/bash 
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --time=01:00:00
 #SBATCH --output=%j-%x.out
 #SBATCH --partition=debug
 #SBATCH --nodes=1 # this needs to match Trainer(num_nodes...)
 #SBATCH --ntasks-per-node=4 # this needs to match Trainer(devices=...)
 #SBATCH --ntasks=4
-# salloc --account=awaken --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
+# salloc --account=ssc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
 
 # --- Base Directories ---
 export NUMEXPR_MAX_THREADS=128

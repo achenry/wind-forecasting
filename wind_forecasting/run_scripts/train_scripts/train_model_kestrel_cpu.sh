@@ -1,5 +1,5 @@
 #!/bin/bash 
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --time=02:00:00
 #SBATCH --output=%j-%x.out
 #SBATCH --nodes=1 # this needs to match Trainer(num_nodes...)
@@ -7,7 +7,7 @@
 ##SBATCH --mem=0 # refers to CPU (not GPU) memory, automatically given all GPU memory in a SLURM job, 85G
 #SBATCH --partition=bigmem
 
-# salloc --account=awaken --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
+# salloc --account=ssc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
 
 module purge
 #module load PrgEnv-intel

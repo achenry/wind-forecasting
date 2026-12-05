@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=96
 ##SBATCH --cpus-per-task=104
 #SBATCH --mem=0
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --time=04:00:00
 #SBATCH --partition=bigmem
 ##SBATCH --partition=standard

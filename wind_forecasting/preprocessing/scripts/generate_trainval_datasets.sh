@@ -1,5 +1,5 @@
 #!/bin/bash 
-#SBATCH --account=awaken
+#SBATCH --account=ssc
 #SBATCH --time=01:00:00
 #SBATCH --output=%j-%x.out
 #SBATCH --nodes=1
@@ -10,7 +10,7 @@
 #SBATCH --exclusive
 #SBATCH --partition=debug
 
-# salloc --account=awaken --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
+# salloc --account=ssc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
 
 module purge
 ml mamba
