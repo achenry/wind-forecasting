@@ -55,6 +55,13 @@
 #                      the last runs' counts (informer 4, others 1)
 #   TEST_RUN=1         1-epoch, 20-batch smoke test on gpu-h100s, 30 min (separate *_test checkpoint folders)
 #   TRAIN_PARTITION, TRAIN_TIME  [gpu-h100, 48:00:00]
+#   PREPARE_DATA=1     instead of training: submit CPU jobs (standard partition, whole node, 24 h)
+#                      that build the train-ready data and split files (run_model.py --mode dataset),
+#                      one per distinct dataset variant; DATA_PARTITION, DATA_TIME change these
+#   REQUIRE_SPLITS=1   stop instead of submitting training if those files are missing (otherwise the
+#                      GPU jobs spend hours building them; whoc's GPU pipeline sets this)
+#   AFTER_JOB=<jid>    make the submitted jobs wait for this job (afterok) instead of submitting a
+#                      filter job, e.g. the CPU pipeline's own filter job
 #   NO_FILTER_JOB=1    with --filtered: stop if the filtered parquet is missing instead of submitting
 #                      the (CPU) filtering job, e.g. when submitting from the GPU machine
 #   FILTER_TIME_CONST  filter time constant in seconds for --filtered (default 30)
@@ -99,6 +106,13 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ -n "${MODEL:-}" ]; then
 
     echo "MODEL=${MODEL} CONFIG=${CONFIG} GPUS=${SLURM_GPUS_ON_NODE:-?} NTASKS=${SLURM_NTASKS:-?}"
     echo "wind-forecasting commit: $(git -C "${WF_ROOT}" rev-parse --short HEAD) ($(git -C "${WF_ROOT}" branch --show-current))"
+    if [ "${RUN_MODE:-train}" = "dataset" ]; then
+        # CPU job: build the train-ready data and train/val/test split files for this config/model
+        # (run_model.py --mode dataset); training jobs then load them instead of building them
+        cd "${WF_ROOT}/wind_forecasting/run_scripts"
+        python run_model.py --config "${CONFIG}" --model "${MODEL}" --mode dataset
+        exit $?
+    fi
     echo "run_model args: ${RUN_ARGS}"
     echo "allocated: $(scontrol show job "${SLURM_JOB_ID}" 2>/dev/null | grep -oE 'AllocTRES=[^ ]+')"
     # GPUs each task sees (all tasks should list all allocated GPUs for one DDP run)
@@ -111,6 +125,28 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ -n "${MODEL:-}" ]; then
 fi
 
 # --------------------------------------------------------------------------- submitter ----------
+missing_data_files() {  # missing_data_files <config> <model>: print the train-ready/split files training would build
+    PYTHONPATH="${WF_ROOT}:${PYTHONPATH:-}" python - "$1" "$2" <<'EOF'
+import os, sys, logging, yaml, polars as pl
+logging.disable(logging.CRITICAL)
+from wind_forecasting.preprocessing.data_module import DataModule
+cfg, model = sys.argv[1:]
+d = yaml.safe_load(open(cfg))["dataset"]
+# same DataModule settings as run_model.py (train and dataset modes)
+dm = DataModule(normalized_data_path=d["data_path"], n_splits=d["n_splits"], continuity_groups=None,
+                train_split=1.0 - d["val_split"] - d["test_split"], val_split=d["val_split"],
+                test_split=d["test_split"], prediction_length=d["prediction_length"],
+                context_length=d["context_length"], target_prefixes=["ws_horz", "ws_vert"],
+                feat_dynamic_real_prefixes=["nd_cos", "nd_sin"], freq=d["resample_freq"],
+                target_suffixes=d["target_turbine_ids"], per_turbine_target=d["per_turbine_target"],
+                as_lazyframe=True, dtype=pl.Float32,
+                use_normalization=False if model == "tactis" else d.get("normalize", True),
+                normalization_consts_path=d["normalization_consts_path"])
+paths = [dm.train_ready_data_path] + [dm.get_split_file_path(s) for s in ("train", "val", "test")]
+print("\n".join(p for p in paths if not os.path.exists(p)))
+EOF
+}
+
 FILTERED_DATA=${FILTERED_DATA:-0}
 FILTER_TIME_CONST=${FILTER_TIME_CONST:-30}
 MODELS=()
@@ -201,7 +237,7 @@ if [ "${FILTERED_DATA}" = "1" ]; then
         echo "  sbatch ${WF_ROOT}/wind_forecasting/run_scripts/filter_wind_components_kestrel.sh ${FILTER_TIME_CONST}" >&2
         exit 1
     fi
-    if [ ! -f "${DATA_PATH_OVERRIDE}" ]; then
+    if [ ! -f "${DATA_PATH_OVERRIDE}" ] && [ -z "${AFTER_JOB:-}" ]; then
         filter_cmd=(sbatch --parsable --job-name=filter_wind_lpf${FILTER_TIME_CONST}s
                     --output="${OUT_CFG_DIR}/filter_wind_%j.out"
                     --export="ALL,WF_ROOT=${WF_ROOT},INPUT=${UNSMOOTHED_DATA},OUTPUT=${DATA_PATH_OVERRIDE}"
@@ -251,6 +287,49 @@ print(f"  wrote {out_path}")
 EOF
 done
 
+# 2b) data preparation on CPU (PREPARE_DATA=1): one run_model.py --mode dataset job per distinct
+#     dataset variant (informer/autoformer/spacetimeformer share one, TACTiS is denormalized), and
+#     no training. Variants whose files all exist are skipped.
+DEP_JOB=${AFTER_JOB:-${FILTER_JOB_ID}}
+if [ "${PREPARE_DATA:-0}" = "1" ]; then
+    declare -A SEEN
+    for m in "${MODELS[@]}"; do
+        missing=$(missing_data_files "${OUT[$m]}" "$m")
+        if [ -z "${missing}" ]; then echo "  data for ${m}: all files exist, skipping"; continue; fi
+        key=$(echo "${missing}" | head -1)   # the train-ready file identifies the variant
+        if [ -n "${SEEN[$key]:-}" ]; then echo "  data for ${m}: same variant as ${SEEN[$key]}"; continue; fi
+        SEEN[$key]=$m
+        cmd=(sbatch --job-name="data_${m}${PROJECT_SUFFIX}" --partition="${DATA_PARTITION:-standard}"
+             --time="${DATA_TIME:-24:00:00}" --nodes=1 --ntasks=1 --exclusive --mem=0
+             --output="${OUT_CFG_DIR}/data_${m}_%j.out")
+        if [ -n "${DEP_JOB}" ]; then cmd+=(--dependency="afterok:${DEP_JOB}"); fi
+        cmd+=(--export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_MODE=dataset,WF_ROOT=${WF_ROOT}" "${SCRIPT_PATH}")
+        if [ "${DRY_RUN:-0}" = "1" ]; then
+            printf 'DRY_RUN:'; printf ' %q' "${cmd[@]}"; echo
+            jid="DRYRUN_data_${m}"
+        else
+            jid=$("${cmd[0]}" --parsable "${cmd[@]:1}")
+            echo "Submitted data preparation for ${m}: job ${jid}, log ${OUT_CFG_DIR}/data_${m}_${jid}.out"
+        fi
+        if [ -n "${JOBIDS_FILE:-}" ]; then echo "data_${m} ${jid} ${OUT[$m]}" >> "${JOBIDS_FILE}"; fi
+    done
+    exit 0
+fi
+if [ "${REQUIRE_SPLITS:-0}" = "1" ]; then
+    all_missing=""
+    for m in "${MODELS[@]}"; do
+        missing=$(missing_data_files "${OUT[$m]}" "$m")
+        if [ -n "${missing}" ]; then all_missing+="  ${m}: ${missing//$'\n'/ }"$'\n'; fi
+    done
+    if [ -n "${all_missing}" ]; then
+        echo "ERROR: training data/split files missing (training would build them on the GPU nodes):" >&2
+        printf '%s' "${all_missing}" >&2
+        echo "Build them on the CPU machine first (run_pipeline_baselines_cpu_kestrel.sh does this), or:" >&2
+        echo "  PREPARE_DATA=1 FILTERED_DATA=${FILTERED_DATA} bash ${SCRIPT_PATH}" >&2
+        if [ "${DRY_RUN:-0}" != "1" ]; then exit 1; fi
+    fi
+fi
+
 # 3) hyperparameters from the reference checkpoints: model config via
 #    --extract_hparams_from_checkpoint, optimizer/scheduler hparams via --override
 [ -f "${EXTRACT_SCRIPT}" ] || { echo "ERROR: ${EXTRACT_SCRIPT} not found" >&2; exit 1; }
@@ -275,7 +354,7 @@ for m in "${MODELS[@]}"; do
          --nodes=1 --gres="gpu:${GPUS[$m]}" --ntasks-per-node="${GPUS[$m]}" --cpus-per-task="${CPUS[$m]}")
     # all 4 GPUs -> the whole node (each model on its own node)
     if [ "${GPUS[$m]}" -ge 4 ]; then cmd+=(--exclusive --mem=0); fi
-    if [ -n "${FILTER_JOB_ID}" ]; then cmd+=(--dependency="afterok:${FILTER_JOB_ID}"); fi
+    if [ -n "${DEP_JOB}" ]; then cmd+=(--dependency="afterok:${DEP_JOB}"); fi
     cmd+=(
          --export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_ARGS=${ARGS[$m]},WF_ROOT=${WF_ROOT}"
          "${SCRIPT_PATH}")
