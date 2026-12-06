@@ -352,7 +352,7 @@ if [ "${REQUIRE_SPLITS:-0}" = "1" ]; then
         echo "ERROR: training data/split files missing (training would build them on the GPU nodes):" >&2
         printf '%s' "${all_missing}" >&2
         echo "Build them on the CPU machine first (run_pipeline_baselines_cpu_kestrel.sh does this), or:" >&2
-        echo "  PREPARE_DATA=1 FILTERED_DATA=${FILTERED_DATA} bash ${SCRIPT_PATH}" >&2
+        echo "  sbatch --export=ALL,FILTERED_DATA=${FILTERED_DATA} ${WF_ROOT}/wind_forecasting/run_scripts/prepare_training_data_kestrel.sh" >&2
         if [ "${DRY_RUN:-0}" != "1" ]; then exit 1; fi
     fi
 fi
