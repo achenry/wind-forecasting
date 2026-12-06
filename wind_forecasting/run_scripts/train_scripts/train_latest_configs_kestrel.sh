@@ -58,6 +58,8 @@
 #   PREPARE_DATA=1     instead of training: submit CPU jobs (standard partition, whole node, 24 h)
 #                      that build the train-ready data and split files (run_model.py --mode dataset),
 #                      one per distinct dataset variant; DATA_PARTITION, DATA_TIME change these
+#   PREPARE_INLINE=1   with PREPARE_DATA=1: build the variants in parallel in the current (batch) job
+#                      instead of submitting jobs (used by prepare_training_data_kestrel.sh)
 #   REQUIRE_SPLITS=1   stop instead of submitting training if those files are missing (otherwise the
 #                      GPU jobs spend hours building them; whoc's GPU pipeline sets this)
 #   AFTER_JOB=<jid>    make the submitted jobs wait for this job (afterok) instead of submitting a
@@ -293,12 +295,23 @@ done
 DEP_JOB=${AFTER_JOB:-${FILTER_JOB_ID}}
 if [ "${PREPARE_DATA:-0}" = "1" ]; then
     declare -A SEEN
+    INLINE_PIDS=(); INLINE_NAMES=()
     for m in "${MODELS[@]}"; do
         missing=$(missing_data_files "${OUT[$m]}" "$m")
         if [ -z "${missing}" ]; then echo "  data for ${m}: all files exist, skipping"; continue; fi
         key=$(echo "${missing}" | head -1)   # the train-ready file identifies the variant
         if [ -n "${SEEN[$key]:-}" ]; then echo "  data for ${m}: same variant as ${SEEN[$key]}"; continue; fi
         SEEN[$key]=$m
+        if [ "${PREPARE_INLINE:-0}" = "1" ]; then
+            # inside a batch job (prepare_training_data_kestrel.sh): build all variants in parallel here
+            log="${OUT_CFG_DIR}/data_${m}_${SLURM_JOB_ID:-local}.log"
+            echo "  data for ${m}: building in this job (log ${log})"
+            if [ "${DRY_RUN:-0}" = "1" ]; then continue; fi
+            (cd "${WF_ROOT}/wind_forecasting/run_scripts" && \
+             python run_model.py --config "${OUT[$m]}" --model "${m}" --mode dataset) > "${log}" 2>&1 &
+            INLINE_PIDS+=("$!"); INLINE_NAMES+=("${m}")
+            continue
+        fi
         cmd=(sbatch --job-name="data_${m}${PROJECT_SUFFIX}" --partition="${DATA_PARTITION:-standard}"
              --time="${DATA_TIME:-24:00:00}" --nodes=1 --ntasks=1 --exclusive --mem=0
              --output="${OUT_CFG_DIR}/data_${m}_%j.out")
@@ -313,7 +326,21 @@ if [ "${PREPARE_DATA:-0}" = "1" ]; then
         fi
         if [ -n "${JOBIDS_FILE:-}" ]; then echo "data_${m} ${jid} ${OUT[$m]}" >> "${JOBIDS_FILE}"; fi
     done
-    exit 0
+    status=0
+    for i in "${!INLINE_PIDS[@]}"; do
+        if wait "${INLINE_PIDS[$i]}"; then
+            echo "  data for ${INLINE_NAMES[$i]}: done"
+        else
+            echo "ERROR: building data for ${INLINE_NAMES[$i]} failed (see its log)" >&2; status=1
+        fi
+    done
+    for m in "${MODELS[@]}"; do
+        left=$(missing_data_files "${OUT[$m]}" "$m")
+        if [ -n "${left}" ] && [ "${DRY_RUN:-0}" != "1" ] && [ ${#INLINE_PIDS[@]} -gt 0 ]; then
+            echo "ERROR: still missing for ${m}: ${left//$'\n'/ }" >&2; status=1
+        fi
+    done
+    exit ${status}
 fi
 if [ "${REQUIRE_SPLITS:-0}" = "1" ]; then
     all_missing=""
