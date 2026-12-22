@@ -382,6 +382,7 @@ for m in "${MODELS[@]}"; do
     # all 4 GPUs -> the whole node (each model on its own node)
     if [ "${GPUS[$m]}" -ge 4 ]; then cmd+=(--exclusive --mem=0); fi
     if [ -n "${DEP_JOB}" ]; then cmd+=(--dependency="afterok:${DEP_JOB}"); fi
+    if [ -n "${PIPELINE_LOG_DIR:-}" ]; then cmd+=(--output="${PIPELINE_LOG_DIR}/train_${m}${PROJECT_SUFFIX}_%j.out"); fi
     cmd+=(
          --export="ALL,MODEL=${m},CONFIG=${OUT[$m]},RUN_ARGS=${ARGS[$m]},WF_ROOT=${WF_ROOT}"
          "${SCRIPT_PATH}")
@@ -390,7 +391,7 @@ for m in "${MODELS[@]}"; do
         jid="DRYRUN_${m}"
     else
         jid=$("${cmd[0]}" --parsable "${cmd[@]:1}")
-        echo "Submitted ${m}: job ${jid}"
+        echo "Submitted ${m}: job ${jid}, log ${PIPELINE_LOG_DIR:-<submission dir>}/train_${m}${PROJECT_SUFFIX}_${jid}.out"
     fi
     if [ -n "${JOBIDS_FILE:-}" ]; then echo "${m} ${jid} ${OUT[$m]}" >> "${JOBIDS_FILE}"; fi
 done
