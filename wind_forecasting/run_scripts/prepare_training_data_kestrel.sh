@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=prepare_training_data
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --partition=standard
 #SBATCH --time=24:00:00
 #SBATCH --nodes=1

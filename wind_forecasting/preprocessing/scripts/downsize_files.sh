@@ -3,7 +3,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=96
 #SBATCH --mem=0
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --time=02:00:00
 #SBATCH --partition=bigmem
 #SBATCH --output=load_data-%j.out

@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --time=48:00:00
 #SBATCH --nodes=1
 #SBATCH --mem=80G

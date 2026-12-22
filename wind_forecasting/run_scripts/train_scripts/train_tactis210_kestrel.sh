@@ -1,5 +1,5 @@
 #!/bin/bash 
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --output=%j-%x.out
 ##SBATCH --partition=debug
 ##SBATCH --time=01:00:00
@@ -14,7 +14,7 @@
 #SBATCH --mem-per-cpu=85G
 
 
-# salloc --account=ssc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
+# salloc --account=mppoc --time=01:00:00 --gpus=2 --ntasks-per-node=2 --partition=debug
 
 module purge
 #module load PrgEnv-intel

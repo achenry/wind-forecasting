@@ -3,7 +3,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=96 # NOTE use 1 for st_dev calc
 #SBATCH --mem=0
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --time=08:00:00
 #SBATCH --partition=bigmem
 ##SBATCH --time=01:00:00

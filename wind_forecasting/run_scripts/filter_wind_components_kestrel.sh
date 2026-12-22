@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=filter_wind
-#SBATCH --account=ssc
+#SBATCH --account=mppoc
 #SBATCH --partition=standard
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
